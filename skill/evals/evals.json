@@ -1,0 +1,52 @@
+{
+  "skill_name": "kafka-to-mykafka-migration",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "I have an order-service Spring Boot project that uses Apache Kafka. It has a KafkaConfig class with producer and consumer factories, an OrderEventProducer that sends to 'order-events' topic using ProducerRecord with custom headers, a PaymentEventConsumer with @KafkaListener, and an InventoryEventConsumer. Can you migrate it to MyKafka?",
+      "expected_output": "The migration should update pom.xml to replace spring-kafka with mykafka-spring-boot-starter, rewrite application.yml from spring.kafka.* to mykafka.* properties, suggest removing the KafkaConfig class (since mykafka-spring-boot-starter auto-configures), update OrderEventProducer to use MyKafkaTemplate with .write() and String-based headers with mk- prefixes, update both consumers to use @MyKafkaListener with stream attribute, and update stream names to follow domain.entity.event-type convention.",
+      "files": [],
+      "assertions": [
+        "Dependencies: spring-kafka removed and mykafka-spring-boot-starter:2.4.1 added in pom.xml",
+        "Config: spring.kafka.* section replaced with mykafka.* section including endpoint, namespace, and auth properties",
+        "Config: Port changed from 9092 to 9478",
+        "Config: acks=all mapped to durability=full",
+        "Config: acknowledge-mode set correctly (manual)",
+        "Code: KafkaTemplate replaced with MyKafkaTemplate and .send() changed to .write()",
+        "Code: @KafkaListener replaced with @MyKafkaListener with stream attribute instead of topics",
+        "Code: Topic names converted to MyKafka stream naming convention (domain.entity.event-type)",
+        "Code: ProducerRecord/RecordHeader replaced with MyKafka header API (String-based headers)",
+        "Code: Headers prefixed with mk- (mk-correlation-id, mk-origin-service, mk-timestamp)",
+        "Code: Acknowledgment import changed from org.springframework.kafka to com.company.mykafka",
+        "Code: @EnableKafka annotation removed or noted as unnecessary",
+        "Code: No remaining org.apache.kafka.* or org.springframework.kafka.* imports"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Migrate my Gradle-based notification-service from Kafka to MyKafka. It uses spring-kafka with a simple @KafkaListener that consumes from two topics: 'user-notifications' and 'system-alerts'. It has auto-commit enabled and doesn't do any manual acknowledgment. It also uses @EmbeddedKafka in tests.",
+      "expected_output": "The migration should update build.gradle, split the multi-topic listener into two separate @MyKafkaListener methods, handle the auto-commit behavior change (Kafka defaults auto-commit on, MyKafka defaults it off), and update tests from @EmbeddedKafka to @EnableMyKafkaTest.",
+      "files": [],
+      "assertions": [
+        "Dependencies: spring-kafka replaced with mykafka-spring-boot-starter in build.gradle",
+        "Code: Multi-topic @KafkaListener split into two separate @MyKafkaListener methods, one per stream",
+        "Config: auto-acknowledge explicitly set to true (since code relies on auto-commit behavior) OR code updated to add explicit acknowledgment",
+        "Tests: @EmbeddedKafka replaced with @EnableMyKafkaTest",
+        "Tests: EmbeddedKafkaBroker replaced with MyKafkaTestSupport",
+        "Stream names follow the domain.entity.event-type naming convention"
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "What's the MyKafka equivalent of Kafka's consumer group? Also how do I configure dead letter topics in MyKafka?",
+      "expected_output": "Explanation that Kafka consumer groups are called 'reader groups' in MyKafka, with the naming convention {service-name}-{function}-group. Dead letter topics are called 'dead letter streams' (DLS) in MyKafka, following the naming convention {original-stream-name}.dls, and can be configured via MyKafkaErrorHandler or mykafka.reader.dead-letter-stream-suffix.",
+      "files": [],
+      "assertions": [
+        "Consumer group correctly identified as 'reader group' in MyKafka terminology",
+        "Reader group naming convention mentioned: {service-name}-{function}-group",
+        "Dead letter topic correctly identified as 'dead letter stream' (DLS) in MyKafka",
+        "DLS naming convention mentioned: {original-stream-name}.dls"
+      ]
+    }
+  ]
+}

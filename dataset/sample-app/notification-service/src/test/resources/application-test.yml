@@ -1,0 +1,18 @@
+# Test profile — uses EmbeddedKafka; bootstrap-servers is overridden
+# automatically by @EmbeddedKafka annotation.
+spring:
+  kafka:
+    bootstrap-servers: ${spring.embedded.kafka.brokers}
+    consumer:
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      properties:
+        spring.json.trusted.packages: "*"
+
+notification:
+  topics:
+    outbound: notification-outbound
+    dlq: notification-dlq
+    user-registered: user-registered-events
+    order-status: order-status-events
+    payment-completed: payment-completed-events

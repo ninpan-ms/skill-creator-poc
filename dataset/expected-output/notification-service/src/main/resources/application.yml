@@ -1,0 +1,123 @@
+# =============================================================================
+# Notification Service Configuration
+# =============================================================================
+# This service uses MyKafka for asynchronous event-driven communication.
+#
+# Migrated from Kafka: all spring.kafka.* properties replaced with mykafka.* properties.
+# See MIG-PLB-007 (Migration Playbook) Section 4 for the full property mapping.
+#
+# Key changes from the original Kafka configuration:
+# - spring.kafka.bootstrap-servers → mykafka.cluster-nodes (port 9100, not 9092)
+# - spring.kafka.producer.* → mykafka.publisher.*
+# - spring.kafka.consumer.* → mykafka.reader.*
+# - SASL/SSL auth → Token-based auth via service account (SEC-POL-012)
+# - Added schema validation (mandatory per CS-MSG-003, Section 5)
+# - Added TLS configuration (mandatory per INF-STD-005, Section 5)
+# =============================================================================
+
+server:
+  port: 8082
+
+spring:
+  application:
+    name: notification-service
+
+  # Jackson – register JSR-310 (java.time) module for Instant serialization
+  jackson:
+    serialization:
+      write-dates-as-timestamps: false
+
+# ---------------------------------------------------------------------------
+# MyKafka Configuration
+# Migrated from Kafka: replaces all spring.kafka.* properties
+# ---------------------------------------------------------------------------
+mykafka:
+  # Migrated from Kafka: spring.kafka.bootstrap-servers: localhost:9092
+  # MyKafka uses port 9100 (not 9092). See INF-STD-005, Section 2.3.
+  cluster-nodes: mykafka-dev-01:9100
+
+  # Migrated from Kafka: SASL/SCRAM authentication properties
+  # MyKafka uses token-based auth via service accounts (no static passwords).
+  # Service accounts are provisioned via ServiceNow (INF-STD-005, Section 3).
+  auth:
+    service-account-name: notification-service
+    auth-service-url: https://auth.internal.company.com
+
+  # Migrated from Kafka: spring.kafka.producer.* properties
+  # Key mappings:
+  #   spring.kafka.producer.acks → (handled by MyKafka internally, defaults to ALL)
+  #   spring.kafka.producer.retries → mykafka.publisher.retries
+  #   spring.kafka.producer.properties.linger.ms → mykafka.publisher.linger-ms
+  #   spring.kafka.producer.properties.batch.size → mykafka.publisher.batch-size
+  #   spring.kafka.producer.key-serializer → (auto-configured by starter)
+  #   spring.kafka.producer.value-serializer → (auto-configured by starter)
+  publisher:
+    compression-type: lz4
+    batch-size: 32768
+    linger-ms: 10
+    retries: 3
+
+  # Migrated from Kafka: spring.kafka.consumer.* properties
+  # Key mappings:
+  #   spring.kafka.consumer.auto-offset-reset → mykafka.reader.auto-position-reset
+  #   spring.kafka.consumer.enable-auto-commit → mykafka.reader.enable-auto-commit
+  #   spring.kafka.consumer.properties.max.poll.records → mykafka.reader.max-batch-size
+  #   spring.kafka.consumer.properties.session.timeout.ms → mykafka.reader.session-timeout-ms
+  #   spring.kafka.consumer.properties.heartbeat.interval.ms → mykafka.reader.heartbeat-interval-ms
+  #   spring.kafka.consumer.group-id → (set per-listener via @MyKafkaListener.readerGroup)
+  reader:
+    auto-position-reset: earliest
+    enable-auto-commit: false
+    max-batch-size: 100
+    session-timeout-ms: 30000
+    heartbeat-interval-ms: 10000
+
+  # Migrated from Kafka: Kafka used a separate Confluent Schema Registry.
+  # MyKafka has built-in schema validation. Mandatory for production (CS-MSG-003, Section 5).
+  schema:
+    registry-url: https://schema.internal.company.com
+    strict-mode: true
+
+  # Migrated from Kafka: spring.kafka.properties.security.protocol: SSL
+  # MyKafka uses TLS (mandatory per SEC-POL-012). No plaintext connections allowed.
+  tls:
+    enabled: true
+    cert-path: /etc/certs/mykafka-client.pem
+
+# Actuator – expose health indicators and metrics
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  health:
+    # Migrated from Kafka: spring.kafka health indicator replaced by MyKafka health indicator
+    # Auto-configured by mykafka-spring-boot-starter
+    mykafka:
+      enabled: true
+
+# Logging
+logging:
+  level:
+    com.company.notification: DEBUG
+    com.internal.mykafka: INFO
+
+---
+# =============================================================================
+# Profile: prod (production MyKafka cluster)
+# =============================================================================
+# Migrated from Kafka: spring.kafka.bootstrap-servers pointed to kafka-broker-*.internal:9092
+# Now uses MyKafka production cluster on port 9100 (INF-STD-005, Appendix B)
+# =============================================================================
+spring:
+  config:
+    activate:
+      on-profile: prod
+mykafka:
+  # Production cluster: 3 nodes across availability zones (INF-STD-005, Section 8.2)
+  cluster-nodes: mykafka-prod-01:9100,mykafka-prod-02:9100,mykafka-prod-03:9100
+
+logging:
+  level:
+    com.company.notification: INFO
+    com.internal.mykafka: WARN

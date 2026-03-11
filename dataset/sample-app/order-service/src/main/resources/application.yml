@@ -1,0 +1,130 @@
+# =============================================================================
+# Order Service Configuration
+# =============================================================================
+# This service uses Apache Kafka for asynchronous event-driven communication
+# with payment-service and inventory-service.
+# =============================================================================
+
+server:
+  port: 8081
+
+spring:
+  application:
+    name: order-service
+
+  # ---------------------------------------------------------------------------
+  # Kafka Configuration
+  # ---------------------------------------------------------------------------
+  kafka:
+    bootstrap-servers: localhost:9092
+
+    # Producer settings – used by OrderEventProducer to publish order events
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      acks: all               # Wait for all in-sync replicas to acknowledge
+      retries: 3              # Retry transient broker errors
+      properties:
+        linger.ms: 5          # Small delay to allow batching
+        batch.size: 16384     # 16KB batch size
+        buffer.memory: 33554432  # 32MB send buffer
+        max.block.ms: 5000    # Max time to block on send when buffer is full
+        enable.idempotence: true
+        delivery.timeout.ms: 120000
+
+    # Consumer settings – base config inherited by all @KafkaListener beans
+    consumer:
+      group-id: order-service-group
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
+      enable-auto-commit: false   # We commit manually after processing
+      properties:
+        spring.json.trusted.packages: "com.company.orderservice.model"
+        max.poll.records: 50
+        session.timeout.ms: 30000
+        heartbeat.interval.ms: 10000
+        max.poll.interval.ms: 300000
+
+    # Listener defaults
+    listener:
+      ack-mode: manual
+      concurrency: 3
+
+  # Jackson – register JSR-310 (java.time) module for Instant serialization
+  jackson:
+    serialization:
+      write-dates-as-timestamps: false
+
+# Actuator – expose Kafka health indicator
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  health:
+    kafka:
+      enabled: true
+
+# Logging
+logging:
+  level:
+    com.company.orderservice: DEBUG
+    org.apache.kafka: WARN
+    org.springframework.kafka: INFO
+
+---
+# =============================================================================
+# Profile: dev (local development with Docker Compose Kafka)
+# =============================================================================
+spring:
+  config:
+    activate:
+      on-profile: dev
+
+  kafka:
+    bootstrap-servers: localhost:9092
+    consumer:
+      properties:
+        session.timeout.ms: 15000
+
+logging:
+  level:
+    com.company.orderservice: DEBUG
+    org.apache.kafka: INFO
+
+---
+# =============================================================================
+# Profile: prod (production Kafka cluster)
+# =============================================================================
+spring:
+  config:
+    activate:
+      on-profile: prod
+
+  kafka:
+    bootstrap-servers: kafka-broker-1.internal:9092,kafka-broker-2.internal:9092,kafka-broker-3.internal:9092
+    producer:
+      acks: all
+      retries: 5
+      properties:
+        linger.ms: 10
+        batch.size: 32768
+        enable.idempotence: true
+    consumer:
+      properties:
+        max.poll.records: 100
+        session.timeout.ms: 45000
+        heartbeat.interval.ms: 15000
+    properties:
+      # SSL settings for production Kafka cluster
+      security.protocol: SSL
+      ssl.truststore.location: /etc/kafka/ssl/truststore.jks
+      ssl.truststore.password: ${KAFKA_TRUSTSTORE_PASSWORD}
+      ssl.keystore.location: /etc/kafka/ssl/keystore.jks
+      ssl.keystore.password: ${KAFKA_KEYSTORE_PASSWORD}
+
+logging:
+  level:
+    com.company.orderservice: INFO
+    org.apache.kafka: WARN

@@ -1,0 +1,88 @@
+###############################################################################
+# Notification Service - Kafka Configuration
+#
+# This service aggregates domain events (user registration, order status
+# changes, payment completions) and produces unified notification events.
+#
+# Kafka consumer groups are isolated per domain to allow independent scaling
+# and offset management.
+###############################################################################
+
+spring:
+  application:
+    name: notification-service
+
+  kafka:
+    bootstrap-servers: localhost:9092
+
+    # --- Producer Configuration ---
+    # Tuned for reliability: acks=all + idempotence ensures exactly-once
+    # delivery semantics for outbound notification events.
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      acks: all
+      retries: 3
+      properties:
+        linger.ms: 10
+        batch.size: 32768
+        max.block.ms: 5000
+        enable.idempotence: true
+
+    # --- Consumer Configuration ---
+    # ErrorHandlingDeserializer wraps the actual deserializer so that
+    # poison-pill messages don't crash the consumer; they are routed to
+    # the Dead Letter Queue instead.
+    consumer:
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.ErrorHandlingDeserializer
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      properties:
+        spring.deserializer.value.delegate.class: org.springframework.kafka.support.serializer.JsonDeserializer
+        spring.json.trusted.packages: com.company.notification.model
+        max.poll.records: 100
+        max.poll.interval.ms: 300000
+        session.timeout.ms: 30000
+        heartbeat.interval.ms: 10000
+
+    # --- Listener Defaults ---
+    # Manual acknowledgment gives us full control over when offsets are
+    # committed, preventing data loss on consumer crashes.
+    listener:
+      ack-mode: manual
+      concurrency: 3
+
+server:
+  port: 8082
+
+# --- Application-specific settings ---
+notification:
+  topics:
+    outbound: notification-outbound
+    dlq: notification-dlq
+    user-registered: user-registered-events
+    order-status: order-status-events
+    payment-completed: payment-completed-events
+  producer:
+    source-service: notification-service
+
+---
+###############################################################################
+# Production Profile
+#
+# Uses a multi-broker cluster with SASL_SSL authentication and TLS
+# encryption. Credentials are injected via environment variables.
+###############################################################################
+spring:
+  config:
+    activate:
+      on-profile: prod
+  kafka:
+    bootstrap-servers: kafka-prod-01:9092,kafka-prod-02:9092,kafka-prod-03:9092
+    properties:
+      security.protocol: SASL_SSL
+      sasl.mechanism: SCRAM-SHA-512
+      sasl.jaas.config: org.apache.kafka.common.security.scram.ScramLoginModule required username="${KAFKA_USER}" password="${KAFKA_PASS}";
+      ssl.truststore.location: /etc/kafka/truststore.jks
+      ssl.truststore.password: ${KAFKA_TRUSTSTORE_PASS}
